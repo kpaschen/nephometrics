@@ -10,9 +10,16 @@
 		
 		
 		
-			<lastBuildDate>Tue, 24 Nov 2026 08:53:38 +0100</lastBuildDate>
+			<lastBuildDate>Wed, 09 Dec 2026 14:15:14 +0100</lastBuildDate>
 		
 			<atom:link href="http://www.nephometrics.ch/blog/index.xml" rel="self" type="application/rss+xml" />
+			<item>
+				<title>Constant Time Series</title>
+				<link>http://www.nephometrics.ch/2026/12/constant-time-series/</link>
+				<pubDate>Wed, 09 Dec 2026 14:15:14 +0100</pubDate>
+				<guid>http://www.nephometrics.ch/2026/12/constant-time-series/</guid>
+				<description>&lt;p&gt;I&amp;rsquo;ve written recently about my project to &lt;a href=&#34;../2026/11/correlating-time-series-at-scale/&#34;&gt;correlate all the time series&lt;/a&gt; and&#xA;noted the large number of constant time series.&lt;/p&gt;</description>
+			</item>
 			<item>
 				<title>Correlating Time Series at Scale</title>
 				<link>http://www.nephometrics.ch/2026/11/correlating-time-series-at-scale/</link>

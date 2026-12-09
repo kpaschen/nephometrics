@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html><head>
+  <title>Constant Time Series</title>
+  
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width initial-scale=1.0">
+
+ <link rel="stylesheet" href="../../../css/basic.css"/>
+ <link rel="stylesheet" href="../../../css/syntax.css"/>
+  <link rel="icon" href="data:;base64,iVBORw0KGgo=">
+
+ <meta name="google-site-verification" content="yHK1RGH0XqN4iPhXZkdWnaRxqjueVNbqgKQ6jKJ_cc4">
+</head>
+<body>
+	<div class="wrapper"><div class="header">
+<nav class="navbar">
+<ul class="LanguageRow">
+  
+ <li class="LanguageItem">
+	 <a href="http://www.nephometrics.ch/">EN</a>
+    </li>
+  
+ <li class="LanguageItem">
+	 <a href="http://www.nephometrics.ch/fr/">FR</a>
+    </li>
+  
+ <li class="LanguageItem">
+	 <a href="http://www.nephometrics.ch/de/">DE</a>
+    </li>
+  
+</ul>
+</nav>
+<div class="Logobox">
+<div class="Logo">
+	<div class="CompanyName">
+		Nephometrics
+	</div>
+	<div class="CompanyPurpose">
+		Cloud SRE Consulting
+	</div>
+</div>
+</div>
+<nav class="navbar">
+    <ul class="MenuRow">
+      
+        
+	        <li class="MenuItem">
+		        <a href="http://www.nephometrics.ch/">Home</a>
+           </li>
+        
+      
+        
+	        <li class="MenuItem">
+		        <a href="http://www.nephometrics.ch/blog/">Blog</a>
+           </li>
+        
+      
+        
+	        <li class="MenuItem">
+		        <a href="http://www.nephometrics.ch/skills/">Skills</a>
+           </li>
+        
+      
+        
+	        <li class="MenuItem">
+		        <a href="http://www.nephometrics.ch/contact/">Contact</a>
+           </li>
+        
+      
+    </ul>
+</nav>
+</div>
+
+  <article class="content textblock-narrow">
+    <h2>Constant Time Series</h2>
+
+    
+
+    <p>
+      <a href="http://www.nephometrics.ch/2026/12/constant-time-series/">Published December 9, 2026</a>
+    </p>
+    <p>
+      <p>I&rsquo;ve written recently about my project to <a href="../../../2026/11/correlating-time-series-at-scale/">correlate all the time series</a> and
+noted the large number of constant time series.</p>
+<p>I became interested in why so many time series are constant. Is it just because much of my cluster is idle, or are other things
+at play? Can I use this observation to scale my correlation computations more efficiently?</p>
+<p>I noticed the constant time series because they were creating trouble with the correlation join implementation:
+near-constant or constant time series give rise to collinear vectors in the matrix that we run SVD on.
+They also end up all in one big bucket during pairwise comparison. And all this work is for nothing because constant
+time series are trivially correlated.</p>
+<p>So I drop them from processing early on: if a time series has near-constant values during the current time window, it doesn&rsquo;t get processed.</p>
+<p>This reduces the number of time series I have to process quite drastically. However, a constant time series might become non-constant
+later, and then I&rsquo;ll have to process it. In fact, a normally constant time series becoming non-constant might be an interesting signal
+that something is happening, and correlation information would be especially interesting in that situation. I&rsquo;ll come back to this later.</p>
+<p>First, why are there so many constant time series? In my test cluster, sometimes 50% or more of my total time series are constant.
+I haven&rsquo;t made statistics, but I have tried to sort them into categories.</p>
+<p>There is one obvious reason for time series being constant, and that is not having any traffic. I run load tests or other simulated traffic in my test cluster to counter that, so the categories below are for time series that are constant even with traffic.</p>
+<h3 id="constant-by-design">Constant by design</h3>
+<p>A lot of <code>*_info</code> metrics have a constant value of 1 because the actual value is in the labels.
+These should be fine to exclude from correlation analysis by default, so we can drop them before they even get to the system
+(e.g. via exclusion at the remote write protocol level).
+Similarly, hardware and kernel limits like node_memory_MemTotal_bytes are not going to change.</p>
+<p>On a related note, we can drop time series that measure things the cluster doesn&rsquo;t use, such as ipv6 traffic in an ipv4-only cluster.</p>
+<h3 id="constant-until-something-happens">Constant until something happens</h3>
+<p>Some time series measure things that happen rarely. For example, a counter of how many times one of your pods was oomkilled should move
+very slowly, if at all. That doesn&rsquo;t make it useless; still, most of the time, the thing it&rsquo;s counting doesn&rsquo;t happen.</p>
+<p>Similarly, some time series are constant unless there is a large volume of particular operations (like during a major upgrade, or
+cluster management operations). <code>kube_configmap_created</code> or <code>kube_namespace_created</code> come to mind.</p>
+<p>I definitely want to include time series that reflect &ldquo;rare events&rdquo; in the correlation analysis because when they become non-constant,
+often that means something interesting is happening in the cluster and correlation analysis might be especially useful. Maybe <code>kube_namespace_created</code> would be ok to drop though; it can be a judgment call.</p>
+<h3 id="misconfiguration">Misconfiguration</h3>
+<p>Some constant time series shouldn&rsquo;t be. Below is a non-exhaustive list of reasons.</p>
+<h4 id="histograms">Histograms</h4>
+<p>Especially the classic histograms are set up with a pre-configured set of buckets. Depending on the actual value distribution of your time series, a lot of those buckets may be empty. Since classic histograms use one time series per bucket, it is easy to end up with a lot of constant time series.</p>
+<h4 id="silent-scrape-failures-disguised-as-0-values">Silent scrape failures disguised as 0 values</h4>
+<p>This can happen for example with the node-exporter &ldquo;perf&rdquo; collector. It is supposed to read hardware performance metrics, but it
+cannot do that without the correct capabilities (in this case, CAP_PERFMON).
+If it doesn&rsquo;t have the required capabilities, the collector reports 0 values for these metrics: <a href="https://perun.au/insights/node-exporter-production/">https://perun.au/insights/node-exporter-production/</a>, <a href="https://github.com/prometheus/node_exporter/issues/3477">https://github.com/prometheus/node_exporter/issues/3477</a>.</p>
+<h4 id="errors-in-prometheus-rules">Errors in prometheus rules</h4>
+<p>Sometimes people write rules that aggregate over metrics such that a missing metric will not cause the rule to fail. That can be fine, but if a metric is renamed or deprecated, this can be hard to spot, and it can lead to the rule reporting inaccurate data.
+A time series being unexpectedly constant would be one possible symptom.</p>
+<p>These time series should be fixed, and the correlation system flagging them as constant seems like one way to surface them.</p>
+<h2 id="conclusions--what-next">Conclusions &amp; what next?</h2>
+<p>Overall, this was a useful exercise for me: I have identified some time series that I can exclude from correlation processing with confidence, and fixed a few misconfigurations along the way. The time series in the <em>constant until something happens</em> category are interesting
+because the transition from constantness to non-constantness is interesting in its own right. On a related node, there is another
+set of trivially correlated time series, and that is the set of regular counters (roughly, time series whose first derivative is constant).
+I think the relevant characteristic here is <em>entropy</em>: a time series changing from low to high entropy or vice versa is a signal that
+something potentially interesting has happened. Moreover, time series with very low entropy are often (trivially) correlated with
+each other.</p>
+<p>So something I want to work on in the future is to apply entropy estimation to time series (for a suitable definition of entropy) and
+then limit correlation analysis to time series that are above a certain entropy threshold.</p>
+
+    </p>
+  </article>
+  <aside class="sidebar">
+    
+        <div class="container">
+          <div class="row">
+              
+	      <p><b>Previous Post:</b><br />
+                <a href="../../../2026/11/correlating-time-series-at-scale/">Correlating Time Series at Scale</a>
+	      </p>
+              
+              
+	        <p><b>Stay tuned for the next post</b></p>
+              
+          </div>
+        </div>
+    
+    
+    
+  </aside>
+</article>
+<footer class="footer">
+  <div class="container"><div id="nocookies" class="NoCookieFooter">
+<hr />
+This site was built statically using <a href="https://gohugo.io">Hugo</a>
+ and sets no Cookies.
+<p>
+See also: <a href=../../../privacy>Privacy Statement</a>
+</div>
+
+  </div>
+</footer>
+</div>
+    </body>
+</html>

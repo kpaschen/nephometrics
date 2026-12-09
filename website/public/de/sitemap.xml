@@ -22,11 +22,6 @@
     <loc>http://www.nephometrics.ch/de/categories/</loc>
     <xhtml:link
                 rel="alternate"
-                hreflang="de"
-                href="http://www.nephometrics.ch/de/categories/"
-                />
-    <xhtml:link
-                rel="alternate"
                 hreflang="en"
                 href="http://www.nephometrics.ch/categories/"
                 />
@@ -34,6 +29,11 @@
                 rel="alternate"
                 hreflang="fr"
                 href="http://www.nephometrics.ch/fr/categories/"
+                />
+    <xhtml:link
+                rel="alternate"
+                hreflang="de"
+                href="http://www.nephometrics.ch/de/categories/"
                 />
   </url><url>
     <loc>http://www.nephometrics.ch/de/privacy/</loc>
