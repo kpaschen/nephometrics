@@ -11,20 +11,21 @@ I became interested in why so many time series are constant. Is it just because 
 at play? Can I use this observation to scale my correlation computations more efficiently?
 
 I noticed the constant time series because they were creating trouble with the correlation join implementation:
-near-constant or constant time series give rise to collinear vectors in the matrix that we run SVD on.
-They also end up all in one big bucket during pairwise comparison. And all this work is for nothing because constant
-time series are trivially correlated.
+near-constant or constant time series give rise to collinear rows in the matrix that we run SVD on.
+They also end up all in one big bucket during pairwise comparison, causing expensive computations.
+And all this work is unnecessary because constant time series are trivially correlated.
 
 So I drop them from processing early on: if a time series has near-constant values during the current time window, it doesn't get processed.
 
 This reduces the number of time series I have to process quite drastically. However, a constant time series might become non-constant 
 later, and then I'll have to process it. In fact, a normally constant time series becoming non-constant might be an interesting signal
-that something is happening, and correlation information would be especially interesting in that situation. I'll come back to this later.
+that something is happening, and correlation information would be especially interesting in that situation.
 
-First, why are there so many constant time series? In my test cluster, sometimes 50% or more of my total time series are constant.
-I haven't made statistics, but I have tried to sort them into categories.
+Why are there so many constant time series? 
 
 There is one obvious reason for time series being constant, and that is not having any traffic. I run load tests or other simulated traffic in my test cluster to counter that, so the categories below are for time series that are constant even with traffic.
+
+Even with traffic though, I often count about 25% constant time series in my test cluster. I've sorted them into categories:
 
 ### Constant by design
 
@@ -57,10 +58,11 @@ Especially the classic histograms are set up with a pre-configured set of bucket
 #### Silent scrape failures disguised as 0 values
 This can happen for example with the node-exporter "perf" collector. It is supposed to read hardware performance metrics, but it
 cannot do that without the correct capabilities (in this case, CAP_PERFMON).
-If it doesn't have the required capabilities, the collector reports 0 values for these metrics: https://perun.au/insights/node-exporter-production/, https://github.com/prometheus/node_exporter/issues/3477.
+If it doesn't have the required capabilities, the collector reports 0 values for these metrics. You can
+find way more information at these links: https://perun.au/insights/node-exporter-production/, https://github.com/prometheus/node_exporter/issues/3477.
 
 #### Errors in prometheus rules
-Sometimes people write rules that aggregate over metrics such that a missing metric will not cause the rule to fail. That can be fine, but if a metric is renamed or deprecated, this can be hard to spot, and it can lead to the rule reporting inaccurate data. 
+Sometimes people write rules that aggregate over metrics such that a missing metric will not cause the rule to fail. That is fine, but if a metric is renamed or deprecated, it can lead to the rule reporting inaccurate data. 
 A time series being unexpectedly constant would be one possible symptom.
 
 These time series should be fixed, and the correlation system flagging them as constant seems like one way to surface them.
@@ -68,7 +70,7 @@ These time series should be fixed, and the correlation system flagging them as c
 ## Conclusions & what next?
 
 Overall, this was a useful exercise for me: I have identified some time series that I can exclude from correlation processing with confidence, and fixed a few misconfigurations along the way. The time series in the _constant until something happens_ category are interesting
-because the transition from constantness to non-constantness is interesting in its own right. On a related node, there is another
+because the transition from constantness to non-constantness is a useful signal in its own right. Moreover, there is another
 set of trivially correlated time series, and that is the set of regular counters (roughly, time series whose first derivative is constant).
 I think the relevant characteristic here is *entropy*: a time series changing from low to high entropy or vice versa is a signal that 
 something potentially interesting has happened. Moreover, time series with very low entropy are often (trivially) correlated with
